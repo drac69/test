@@ -1,0 +1,174 @@
+diff --git a/crates/goose-mcp/src/autovisualiser/mod.rs b/crates/goose-mcp/src/autovisualiser/mod.rs
+index 408bad8..651eb1c 100644
+--- a/crates/goose-mcp/src/autovisualiser/mod.rs
++++ b/crates/goose-mcp/src/autovisualiser/mod.rs
+@@ -708,10 +708,13 @@ impl AutoVisualiserRouter {
+         // choose_app_strategy().cache_dir()
+         // - macOS/Linux: ~/.cache/goose/autovisualiser/
+         // - Windows:     ~\AppData\Local\Block\goose\cache\autovisualiser\
+-        let cache_dir = choose_app_strategy(crate::APP_STRATEGY.clone())
+-            .unwrap()
+-            .cache_dir()
+-            .join("autovisualiser");
++        let cache_dir = match crate::portable::path_root() {
++            Some(root) => root.join("data").join("autovisualiser"),
++            None => choose_app_strategy(crate::APP_STRATEGY.clone())
++                .unwrap()
++                .cache_dir()
++                .join("autovisualiser"),
++        };
+ 
+         // Create cache directory if it doesn't exist
+         let _ = std::fs::create_dir_all(&cache_dir);
+diff --git a/crates/goose-mcp/src/computercontroller/mod.rs b/crates/goose-mcp/src/computercontroller/mod.rs
+index b1aba75..d0fba63 100644
+--- a/crates/goose-mcp/src/computercontroller/mod.rs
++++ b/crates/goose-mcp/src/computercontroller/mod.rs
+@@ -250,8 +250,11 @@ impl ComputerControllerServer {
+         // choose_app_strategy().cache_dir()
+         // - macOS/Linux: ~/.cache/goose/computer_controller/
+         // - Windows:     ~\AppData\Local\Block\goose\cache\computer_controller\
+-        let app_cache_dir = choose_app_strategy(crate::APP_STRATEGY.clone())
+-            .map(|strategy| strategy.in_cache_dir("computer_controller"));
++        let app_cache_dir = match crate::portable::path_root() {
++            Some(root) => Ok(root.join("data").join("computer_controller")),
++            None => choose_app_strategy(crate::APP_STRATEGY.clone())
++                .map(|strategy| strategy.in_cache_dir("computer_controller")),
++        };
+         let (cache_dir, fallback_cache_dir) = match app_cache_dir {
+             Ok(dir) => (dir, None),
+             Err(_) => match private_fallback_cache_dir() {
+diff --git a/crates/goose-mcp/src/lib.rs b/crates/goose-mcp/src/lib.rs
+index ec93e76..55c6530 100644
+--- a/crates/goose-mcp/src/lib.rs
++++ b/crates/goose-mcp/src/lib.rs
+@@ -30,6 +30,12 @@ pub mod computercontroller;
+ pub mod mcp_server_runner;
+ #[cfg(feature = "memory-server")]
+ mod memory;
++#[cfg(any(
++    feature = "autovisualiser",
++    feature = "computer-controller",
++    feature = "memory-server"
++))]
++pub mod portable;
+ #[cfg(all(target_os = "macos", feature = "computer-controller"))]
+ pub mod peekaboo;
+ #[cfg(feature = "computer-controller")]
+diff --git a/crates/goose-mcp/src/memory/mod.rs b/crates/goose-mcp/src/memory/mod.rs
+index f0a335a..7c05e9d 100644
+--- a/crates/goose-mcp/src/memory/mod.rs
++++ b/crates/goose-mcp/src/memory/mod.rs
+@@ -130,9 +130,12 @@ impl MemoryServer {
+              Use category "*" with retrieve_memories or remove_memory_category to access all entries.
+             "#};
+ 
+-        let global_memory_dir = choose_app_strategy(crate::APP_STRATEGY.clone())
+-            .map(|strategy| strategy.in_config_dir("memory"))
+-            .unwrap_or_else(|_| PathBuf::from(".config/goose/memory"));
++        let global_memory_dir = match crate::portable::path_root() {
++            Some(root) => root.join("config").join("memory"),
++            None => choose_app_strategy(crate::APP_STRATEGY.clone())
++                .map(|strategy| strategy.in_config_dir("memory"))
++                .unwrap_or_else(|_| PathBuf::from(".config/goose/memory")),
++        };
+ 
+         let mut memory_router = Self {
+             tool_router: Self::tool_router(),
+diff --git a/crates/goose-mcp/src/portable.rs b/crates/goose-mcp/src/portable.rs
+new file mode 100644
+index 0000000..e7510f8
+--- /dev/null
++++ b/crates/goose-mcp/src/portable.rs
+@@ -0,0 +1,17 @@
++//! Portable-mode path override shared by the bundled MCP servers.
++
++use std::path::PathBuf;
++
++/// Portable root from GOOSE_PATH_ROOT, mirroring `goose::config::Paths`:
++/// when the desktop app finds a `data` folder next to its executable it
++/// points GOOSE_PATH_ROOT at that folder, and every state location moves
++/// under it instead of the per-user AppData directories.
++pub fn path_root() -> Option<PathBuf> {
++    let root = std::env::var_os("GOOSE_PATH_ROOT")?;
++    let root = PathBuf::from(root);
++    if root.is_absolute() {
++        Some(root)
++    } else {
++        None
++    }
++}
+diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
+index 6ee6ff8..41c5b61 100644
+--- a/ui/desktop/src/main.ts
++++ b/ui/desktop/src/main.ts
+@@ -180,6 +180,35 @@ function translateMenuLabels(items: MenuItem[]): void {
+   }
+ }
+ 
++// Portable mode: when a `data` folder exists next to the packaged executable,
++// keep every write inside that folder instead of AppData. Electron state
++// (settings.json, logs, webview partitions, caches) moves under
++// <data>\electron via the userData redirect, and GOOSE_PATH_ROOT points the
++// bundled goose server (and everything honoring it) at <data> itself, so
++// config/, data/, state/ and .agents/ land there too.
++const portableDataDir = (): string | null => {
++  if (!app.isPackaged) return null;
++  try {
++    const candidate = path.join(path.dirname(app.getPath('exe')), 'data');
++    return fsSync.existsSync(candidate) && fsSync.statSync(candidate).isDirectory()
++      ? candidate
++      : null;
++  } catch {
++    return null;
++  }
++};
++
++const PORTABLE_DATA_DIR = portableDataDir();
++if (PORTABLE_DATA_DIR) {
++  const electronDir = path.join(PORTABLE_DATA_DIR, 'electron');
++  app.setPath('userData', electronDir);
++  app.setPath('crashDumps', path.join(electronDir, 'Crashpad'));
++  // The bundled uv would otherwise cache under %LOCALAPPDATA%\uv.
++  process.env.UV_CACHE_DIR = path.join(PORTABLE_DATA_DIR, 'uv-cache');
++  process.env.UV_PYTHON_INSTALL_DIR = path.join(PORTABLE_DATA_DIR, 'uv-python');
++  process.env.GOOSE_PATH_ROOT = PORTABLE_DATA_DIR;
++}
++
+ // Settings management
+ const SETTINGS_FILE = path.join(app.getPath('userData'), 'settings.json');
+ const STARTUP_LOGS_DIR = path.join(app.getPath('userData'), 'logs', 'startup');
+diff --git a/ui/desktop/src/utils/winShims.ts b/ui/desktop/src/utils/winShims.ts
+index 9cbb6ad..bb8023c 100644
+--- a/ui/desktop/src/utils/winShims.ts
++++ b/ui/desktop/src/utils/winShims.ts
+@@ -13,18 +13,23 @@ export function appendToWindowsPath(currentPath: string, dir: string): string {
+ }
+ 
+ /**
+- * Ensures Windows shims are available in %LOCALAPPDATA%\Goose\bin
++ * Ensures Windows shims are available in %LOCALAPPDATA%\Goose\bin, or in
++ * portable mode (GOOSE_PATH_ROOT set) in <GOOSE_PATH_ROOT>\bin
+  * This allows the bundled executables to be found via PATH regardless of where Goose is installed
+  */
+ export async function ensureWinShims(): Promise<void> {
+   if (process.platform !== 'win32') return;
+ 
+   const srcDir = path.join(process.resourcesPath, 'bin'); // existing dir
+-  const tgtDir = path.join(
+-    process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'),
+-    'Goose',
+-    'bin'
+-  );
++  // Portable mode: GOOSE_PATH_ROOT points at the data folder next to the
++  // executable; keep the shims there instead of %LOCALAPPDATA%\Goose\bin.
++  const tgtDir = process.env.GOOSE_PATH_ROOT
++    ? path.join(process.env.GOOSE_PATH_ROOT, 'bin')
++    : path.join(
++        process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local'),
++        'Goose',
++        'bin'
++      );
+ 
+   try {
+     await fs.promises.mkdir(tgtDir, { recursive: true });

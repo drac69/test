@@ -1,0 +1,139 @@
+name: build-goose
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Upstream branch, tag or commit (empty = default branch HEAD)"
+        required: false
+        default: ""
+      release:
+        description: "Publish a GitHub release"
+        type: boolean
+        default: true
+  push:
+    paths:
+      - "patches/*.patch"
+      - ".github/workflows/build-goose.yml"
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM: aaif-goose/goose
+  NODE_VERSION: "24.22.3"
+  PNPM_VERSION: "10.30.0"
+  # bindgen (llama-cpp-sys-2) needs libclang.dll, preinstalled on windows runners
+  LIBCLANG_PATH: C:\Program Files\LLVM\bin
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout this repo (patches)
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream goose
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM }}
+          ref: ${{ inputs.ref }}
+          path: src
+          fetch-depth: 1
+
+      - name: Upstream commit
+        id: up
+        shell: bash
+        run: |
+          cd src
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          git log -1 --format='%H %cs %s'
+
+      - name: Apply patches
+        shell: bash
+        run: |
+          git config --global core.longpaths true
+          cd src
+          n=0
+          for p in ../patches/*.patch; do
+            [ -e "$p" ] || break
+            n=$((n+1))
+            echo "== $(basename "$p")"
+            git apply --whitespace=nowarn --verbose "$p" || { echo "::error::patch failed: $(basename "$p") - upstream changed, refresh it"; exit 1; }
+          done
+          echo "applied $n patches"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Rust toolchain (as pinned by the repo)
+        shell: bash
+        working-directory: src
+        run: |
+          rustup show
+          rustc -V
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+          key: goose-msvc
+
+      - name: Build goose server (cargo)
+        working-directory: src
+        shell: bash
+        run: cargo build --release -p goose-cli --bin goose
+
+      - name: Stage server binary for the UI
+        shell: bash
+        run: |
+          d=src/ui/desktop/src/platform/windows/bin
+          mkdir -p "$d"
+          cp src/target/release/goose.exe "$d/goose.exe"
+
+      - name: Package electron UI
+        working-directory: src/ui
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          cd desktop
+          node scripts/prepare-platform-binaries.js
+          pnpm run i18n:compile
+          rm -rf out
+          pnpm exec electron-forge package
+
+      - name: Assemble portable folder
+        shell: bash
+        run: |
+          packed=$(ls -d src/ui/desktop/out/*-win32-x64 | head -n1)
+          [ -f "$packed/Goose.exe" ] || { echo "::error::no Goose.exe in $packed"; exit 1; }
+          mkdir -p dist
+          cp -r "$packed" dist/Goose
+          mkdir -p dist/Goose/data
+          echo "${{ steps.up.outputs.sha }}" > dist/Goose/UPSTREAM_COMMIT.txt
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/Goose -DestinationPath "Goose-${{ steps.up.outputs.short }}-win-x64.zip" -CompressionLevel Optimal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Goose-${{ steps.up.outputs.short }}-win-x64
+          path: Goose-${{ steps.up.outputs.short }}-win-x64.zip
+          retention-days: 30
+
+      - name: Release
+        if: ${{ github.event_name == 'push' || inputs.release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: goose-${{ steps.up.outputs.short }}-${{ github.run_number }}
+          name: Goose ${{ steps.up.outputs.short }} (run ${{ github.run_number }})
+          body: "Upstream ${{ env.UPSTREAM }} @ ${{ steps.up.outputs.sha }} with patches/*.patch applied."
+          files: Goose-${{ steps.up.outputs.short }}-win-x64.zip

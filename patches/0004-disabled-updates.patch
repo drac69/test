@@ -1,0 +1,13 @@
+diff --git a/ui/desktop/src/updates.ts b/ui/desktop/src/updates.ts
+index 88f257c..516e006 100644
+--- a/ui/desktop/src/updates.ts
++++ b/ui/desktop/src/updates.ts
+@@ -1,4 +1,7 @@
+-export const UPDATES_ENABLED = true;
++// Updates disabled for this portable build: no update checks, no downloads,
++// and the Settings -> Updates section (including the "Disable automatic
++// update downloads" checkbox) is never rendered.
++export const UPDATES_ENABLED = false;
+ export const COST_TRACKING_ENABLED = true;
+ export const ANNOUNCEMENTS_ENABLED = false;
+ export const CONFIGURATION_ENABLED = true;

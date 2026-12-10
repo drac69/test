@@ -1,0 +1,55 @@
+diff --git a/ui/desktop/forge.config.ts b/ui/desktop/forge.config.ts
+index cada9c8..914b76d 100644
+--- a/ui/desktop/forge.config.ts
++++ b/ui/desktop/forge.config.ts
+@@ -16,13 +16,7 @@ let cfg = {
+     rfc3161TimeStampServer: 'http://timestamp.digicert.com',
+     signWithParams: '/fd sha256 /tr http://timestamp.digicert.com /td sha256',
+   },
+-  // Protocol registration
+-  protocols: [
+-    {
+-      name: 'GooseProtocol',
+-      schemes: ['goose'],
+-    },
+-  ],
++  // Protocol registration removed: no goose:// scheme, no installer protocol entries.
+   // macOS Info.plist extensions for drag-and-drop support
+   extendInfo: {
+     // Document types for drag-and-drop support onto dock icon
+diff --git a/ui/desktop/src/main.ts b/ui/desktop/src/main.ts
+index 41c5b61..15a7823 100644
+--- a/ui/desktop/src/main.ts
++++ b/ui/desktop/src/main.ts
+@@ -445,28 +445,9 @@ if (process.env.ENABLE_PLAYWRIGHT) {
+   app.commandLine.appendSwitch('remote-debugging-port', debugPort);
+ }
+ 
+-// In development mode, force registration as the default protocol client
+-// In production, register normally
+-if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+-  // Development mode - force registration
+-  console.log('[Main] Development mode: Forcing protocol registration for goose://');
+-  app.setAsDefaultProtocolClient('goose');
+-
+-  if (process.platform === 'darwin') {
+-    try {
+-      // Reset the default handler to ensure dev version takes precedence
+-      spawn('open', ['-a', process.execPath, '--args', '--reset-protocol-handler', 'goose'], {
+-        detached: true,
+-        stdio: 'ignore',
+-      });
+-    } catch {
+-      console.warn('[Main] Could not reset protocol handler');
+-    }
+-  }
+-} else {
+-  // Production mode - normal registration
+-  app.setAsDefaultProtocolClient('goose');
+-}
++// Protocol registration removed: this portable build never registers the
++// goose:// URL scheme, so no HKEY_CLASSES_ROOT\goose or
++// HKCU\Software\Classes\goose "URL:goose" entries are created.
+ 
+ // Apply single instance lock on Windows and Linux where it's needed for deep links
+ // macOS uses the 'open-url' event instead
