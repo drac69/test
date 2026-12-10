@@ -3,8 +3,15 @@ name: build-goose
 on:
   workflow_dispatch:
     inputs:
+      channel:
+        description: "Which upstream version to build"
+        type: choice
+        options:
+          - latest
+          - stable
+        default: latest
       ref:
-        description: "Upstream branch, tag or commit (empty = default branch HEAD)"
+        description: "Exact upstream branch, tag or commit (overrides channel when set)"
         required: false
         default: ""
       release:
@@ -21,6 +28,9 @@ permissions:
 
 env:
   UPSTREAM: aaif-goose/goose
+  # latest = newest commit on the default branch, stable = newest published release tag.
+  # Used for push runs; manual runs pick it in the dialog.
+  UPSTREAM_CHANNEL: latest
   NODE_VERSION: "24.22.3"
   PNPM_VERSION: "10.30.0"
   # bindgen (llama-cpp-sys-2) needs libclang.dll, preinstalled on windows runners
@@ -34,11 +44,30 @@ jobs:
       - name: Checkout this repo (patches)
         uses: actions/checkout@v4
 
+      - name: Resolve upstream ref
+        id: ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_INPUT: ${{ inputs.ref }}
+          CHANNEL: ${{ inputs.channel || env.UPSTREAM_CHANNEL }}
+        run: |
+          if [ -n "$REF_INPUT" ]; then
+            ref="$REF_INPUT"
+          elif [ "$CHANNEL" = "stable" ]; then
+            ref=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+            [ -n "$ref" ] || { echo "::error::no stable release found"; exit 1; }
+          else
+            ref=""
+          fi
+          echo "channel=$CHANNEL ref=${ref:-<default branch HEAD>}"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
       - name: Checkout upstream goose
         uses: actions/checkout@v4
         with:
           repository: ${{ env.UPSTREAM }}
-          ref: ${{ inputs.ref }}
+          ref: ${{ steps.ref.outputs.ref }}
           path: src
           fetch-depth: 1
 
@@ -115,8 +144,10 @@ jobs:
           [ -f "$packed/Goose.exe" ] || { echo "::error::no Goose.exe in $packed"; exit 1; }
           mkdir -p dist
           cp -r "$packed" dist/Goose
+          # en-US only: drop the other Chromium locale packs (en-US.pak is the fallback)
+          find dist/Goose/locales -name '*.pak' ! -name 'en-US.pak' -delete
           mkdir -p dist/Goose/data
-          echo "${{ steps.up.outputs.sha }}" > dist/Goose/UPSTREAM_COMMIT.txt
+          echo "https://github.com/${{ env.UPSTREAM }}/commit/${{ steps.up.outputs.sha }}" > dist/Goose/Version.txt
 
       - name: Zip
         shell: pwsh
