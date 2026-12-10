@@ -122,7 +122,8 @@ jobs:
       - name: Stage server binary for the UI
         shell: bash
         run: |
-          d=src/ui/desktop/src/platform/windows/bin
+          # forge ships ui/desktop/src/bin as resources/bin, which is where the app looks
+          d=src/ui/desktop/src/bin
           mkdir -p "$d"
           cp src/target/release/goose.exe "$d/goose.exe"
 
@@ -142,6 +143,7 @@ jobs:
         run: |
           packed=$(ls -d src/ui/desktop/out/*-win32-x64 | head -n1)
           [ -f "$packed/Goose.exe" ] || { echo "::error::no Goose.exe in $packed"; exit 1; }
+          [ -f "$packed/resources/bin/goose.exe" ] || { echo "::error::goose.exe missing from resources/bin"; exit 1; }
           mkdir -p dist
           cp -r "$packed" dist/Goose
           # en-US only: drop the other Chromium locale packs (en-US.pak is the fallback)
