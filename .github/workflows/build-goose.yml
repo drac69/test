@@ -148,6 +148,7 @@ jobs:
           cp -r "$packed" dist/Goose
           # en-US only: drop the other Chromium locale packs (en-US.pak is the fallback)
           find dist/Goose/locales -name '*.pak' ! -name 'en-US.pak' -delete
+          rm -f dist/Goose/LICENSE dist/Goose/LICENSES.chromium.html
           mkdir -p dist/Goose/data
           echo "https://github.com/${{ env.UPSTREAM }}/commit/${{ steps.up.outputs.sha }}" > dist/Goose/Version.txt
 
