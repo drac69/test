@@ -78,6 +78,7 @@ jobs:
           cd src
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git log -1 --format=%cs)" >> "$GITHUB_OUTPUT"
           git log -1 --format='%H %cs %s'
 
       - name: Apply patches
@@ -150,7 +151,10 @@ jobs:
           find dist/Goose/locales -name '*.pak' ! -name 'en-US.pak' -delete
           rm -f dist/Goose/LICENSE dist/Goose/LICENSES.chromium.html
           mkdir -p dist/Goose/data
-          echo "https://github.com/${{ env.UPSTREAM }}/commit/${{ steps.up.outputs.sha }}" > dist/Goose/Version.txt
+          {
+            echo "https://github.com/${{ env.UPSTREAM }}/commit/${{ steps.up.outputs.sha }}"
+            echo "Commit date: ${{ steps.up.outputs.date }}"
+          } > dist/Goose/Version.txt
 
       - name: Zip
         shell: pwsh
