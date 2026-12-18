@@ -1,0 +1,232 @@
+diff --git a/ui/desktop/src/components/recipes/RecipesView.tsx b/ui/desktop/src/components/recipes/RecipesView.tsx
+index 2853174..9f0532f 100644
+--- a/ui/desktop/src/components/recipes/RecipesView.tsx
++++ b/ui/desktop/src/components/recipes/RecipesView.tsx
+@@ -664,7 +664,7 @@ export default function RecipesView() {
+   const getReadableCron = (cron: string): string => {
+     try {
+       const cronWithoutSeconds = cron.split(' ').slice(1).join(' ');
+-      return cronstrue.toString(cronWithoutSeconds).toLowerCase();
++      return cronstrue.toString(cronWithoutSeconds, { use24HourTimeFormat: true }).toLowerCase();
+     } catch {
+       return cron;
+     }
+diff --git a/ui/desktop/src/components/schedule/CronPicker.tsx b/ui/desktop/src/components/schedule/CronPicker.tsx
+index ffed6c3..44c1578 100644
+--- a/ui/desktop/src/components/schedule/CronPicker.tsx
++++ b/ui/desktop/src/components/schedule/CronPicker.tsx
+@@ -66,33 +66,12 @@ interface CronPickerProps {
+   isValid: (valid: boolean) => void;
+ }
+ 
+-const to24Hour = (hour12: number, isPM: boolean): number => {
+-  if (hour12 === 12) {
+-    return isPM ? 12 : 0;
+-  }
+-  return isPM ? hour12 + 12 : hour12;
+-};
+-
+-const to12Hour = (hour24: number): { hour: number; isPM: boolean } => {
+-  if (hour24 === 0) {
+-    return { hour: 12, isPM: false };
+-  }
+-  if (hour24 === 12) {
+-    return { hour: 12, isPM: true };
+-  }
+-  if (hour24 > 12) {
+-    return { hour: hour24 - 12, isPM: true };
+-  }
+-  return { hour: hour24, isPM: false };
+-};
+-
+ export const CronPicker: React.FC<CronPickerProps> = ({ schedule, onChange, isValid }) => {
+   const intl = useIntl();
+   const [period, setPeriod] = useState<Period>('day');
+   const [second, setSecond] = useState('0');
+   const [minute, setMinute] = useState('0');
+-  const [hour12, setHour12] = useState(2);
+-  const [isPM, setIsPM] = useState(true);
++  const [hour24, setHour24] = useState(14);
+   const [dayOfWeek, setDayOfWeek] = useState('1');
+   const [dayOfMonth, setDayOfMonth] = useState('1');
+   const [month, setMonth] = useState('1');
+@@ -106,7 +85,7 @@ export const CronPicker: React.FC<CronPickerProps> = ({ schedule, onChange, isVa
+       period: selectedPeriod,
+       second,
+       minute,
+-      hour24: to24Hour(hour12, isPM),
++      hour24,
+       dayOfWeek,
+       dayOfMonth: validDayOfMonth,
+       month,
+@@ -120,10 +99,8 @@ export const CronPicker: React.FC<CronPickerProps> = ({ schedule, onChange, isVa
+     setPeriod(parsed.period);
+     setSecond(parsed.second === '*' ? '0' : parsed.second);
+     setMinute(parsed.minute === '*' ? '0' : parsed.minute);
+-    const hour24 = parsed.hour === '*' ? 14 : parseInt(parsed.hour, 10);
+-    const { hour, isPM: pm } = to12Hour(hour24);
+-    setHour12(hour);
+-    setIsPM(pm);
++    const parsedHour = parsed.hour === '*' ? 14 : parseInt(parsed.hour, 10);
++    setHour24(Number.isNaN(parsedHour) ? 14 : parsedHour);
+     setDayOfWeek(parsed.dayOfWeek === '*' ? '1' : parsed.dayOfWeek);
+     setDayOfMonth(parsed.dayOfMonth === '*' ? '1' : parsed.dayOfMonth);
+     setMonth(parsed.month === '*' ? '1' : parsed.month);
+@@ -176,8 +153,7 @@ export const CronPicker: React.FC<CronPickerProps> = ({ schedule, onChange, isVa
+     period,
+     second,
+     minute,
+-    hour12,
+-    isPM,
++    hour24,
+     dayOfWeek,
+     dayOfMonth,
+     month,
+@@ -326,10 +302,13 @@ export const CronPicker: React.FC<CronPickerProps> = ({ schedule, onChange, isVa
+             <span className="text-sm">{intl.formatMessage(i18n.at)}</span>
+             <input
+               type="number"
+-              min="1"
+-              max="12"
+-              value={hour12}
+-              onChange={(e) => setHour12(parseInt(e.target.value) || 1)}
++              min="0"
++              max="23"
++              value={hour24}
++              onChange={(e) => {
++                const h = parseInt(e.target.value, 10);
++                setHour24(Number.isNaN(h) ? 0 : Math.min(23, Math.max(0, h)));
++              }}
+               className="w-16 px-2 py-1 border rounded"
+             />
+             <span className="text-sm">:</span>
+@@ -341,14 +320,6 @@ export const CronPicker: React.FC<CronPickerProps> = ({ schedule, onChange, isVa
+               onChange={(e) => setMinute(e.target.value.padStart(2, '0'))}
+               className="w-16 px-2 py-1 border rounded"
+             />
+-            <select
+-              value={isPM ? 'PM' : 'AM'}
+-              onChange={(e) => setIsPM(e.target.value === 'PM')}
+-              className={selectClassName}
+-            >
+-              <option value="AM">AM</option>
+-              <option value="PM">PM</option>
+-            </select>
+           </div>
+         )}
+ 
+diff --git a/ui/desktop/src/components/schedule/ScheduleDetailView.tsx b/ui/desktop/src/components/schedule/ScheduleDetailView.tsx
+index 8a21ae5..d6a6844 100644
+--- a/ui/desktop/src/components/schedule/ScheduleDetailView.tsx
++++ b/ui/desktop/src/components/schedule/ScheduleDetailView.tsx
+@@ -282,7 +282,7 @@ const ScheduleDetailView: React.FC<ScheduleDetailViewProps> = ({ scheduleId, onN
+   const readableCron = scheduleDetails
+     ? (() => {
+         try {
+-          return cronstrue.toString(scheduleDetails.cron);
++          return cronstrue.toString(scheduleDetails.cron, { use24HourTimeFormat: true });
+         } catch {
+           return scheduleDetails.cron;
+         }
+diff --git a/ui/desktop/src/components/schedule/SchedulesView.tsx b/ui/desktop/src/components/schedule/SchedulesView.tsx
+index f6709a5..dcd38d3 100644
+--- a/ui/desktop/src/components/schedule/SchedulesView.tsx
++++ b/ui/desktop/src/components/schedule/SchedulesView.tsx
+@@ -103,7 +103,7 @@ const ScheduleCard: React.FC<{
+   const intl = useIntl();
+   let readableCron: string;
+   try {
+-    readableCron = cronstrue.toString(job.cron);
++    readableCron = cronstrue.toString(job.cron, { use24HourTimeFormat: true });
+   } catch {
+     readableCron = job.cron;
+   }
+diff --git a/ui/desktop/src/components/settings/auth/AuthSettingsSection.tsx b/ui/desktop/src/components/settings/auth/AuthSettingsSection.tsx
+index c3d4c6c..d25b975 100644
+--- a/ui/desktop/src/components/settings/auth/AuthSettingsSection.tsx
++++ b/ui/desktop/src/components/settings/auth/AuthSettingsSection.tsx
+@@ -112,6 +112,7 @@ function expiryLabel(secret: ProviderSecretDto, intl: ReturnType<typeof useIntl>
+     date: intl.formatDate(new Date(secret.expiresAt), {
+       dateStyle: 'medium',
+       timeStyle: 'short',
++      hourCycle: 'h23',
+     }),
+   });
+ }
+diff --git a/ui/desktop/src/utils/cronSchedule.ts b/ui/desktop/src/utils/cronSchedule.ts
+index 31b019c..c6f037d 100644
+--- a/ui/desktop/src/utils/cronSchedule.ts
++++ b/ui/desktop/src/utils/cronSchedule.ts
+@@ -85,7 +85,7 @@ const asCustomCron = (parts: string[]): ParsedCron => {
+ export const describeCron = (cron: string): string => {
+   const parts = cron.trim().split(/\s+/);
+   if (parts.length === 5 || parts.length === 6) {
+-    return cronstrue.toString(parts.join(' '));
++    return cronstrue.toString(parts.join(' '), { use24HourTimeFormat: true });
+   }
+   throw new Error('Expected 5 or 6 fields');
+ };
+diff --git a/ui/desktop/src/utils/date.ts b/ui/desktop/src/utils/date.ts
+index 943e886..34859ad 100644
+--- a/ui/desktop/src/utils/date.ts
++++ b/ui/desktop/src/utils/date.ts
+@@ -7,14 +7,15 @@ export const formatToLocalDateWithTimezone = (dateString?: string | null): strin
+     if (isNaN(date.getTime())) {
+       return 'Invalid Date';
+     }
+-    // Format: Jan 1, 2023, 10:00:00 AM PST (example)
++    // Format: Jan 1, 2023, 10:00:00 PST (example, 24-hour)
+     return date.toLocaleString(undefined, {
+       year: 'numeric',
+       month: 'short',
+       day: 'numeric',
+-      hour: 'numeric',
++      hour: '2-digit',
+       minute: '2-digit',
+       second: '2-digit',
++      hourCycle: 'h23',
+       timeZoneName: 'short',
+     });
+   } catch (e) {
+diff --git a/ui/desktop/src/utils/timeUtils.ts b/ui/desktop/src/utils/timeUtils.ts
+index e4fc440..54314bc 100644
+--- a/ui/desktop/src/utils/timeUtils.ts
++++ b/ui/desktop/src/utils/timeUtils.ts
+@@ -4,10 +4,11 @@ export function formatMessageTimestamp(timestamp?: number): string {
+   const date = timestamp ? new Date(timestamp * 1000) : new Date();
+   const now = new Date();
+ 
+-  // Format time using locale's default hour cycle
++  // Always 24-hour time
+   const timeStr = date.toLocaleTimeString(currentLocale, {
+-    hour: 'numeric',
++    hour: '2-digit',
+     minute: '2-digit',
++    hourCycle: 'h23',
+   });
+ 
+   // Check if the message is from today
+@@ -43,8 +44,9 @@ export function formatClockDisplay(
+ 
+   try {
+     const formatter = new Intl.DateTimeFormat(locale, {
+-      hour: 'numeric',
++      hour: '2-digit',
+       minute: '2-digit',
++      hourCycle: 'h23',
+     });
+ 
+     const parts = formatter.formatToParts(date);
+@@ -60,10 +62,8 @@ export function formatClockDisplay(
+     return { time, meridiem, hour };
+   } catch {
+     const minutes = date.getMinutes();
+-    const meridiem = hour >= 12 ? 'PM' : 'AM';
+-    const displayHour = ((hour + 11) % 12) + 1;
+-    const time = `${displayHour}:${String(minutes).padStart(2, '0')}`;
+-    return { time, meridiem, hour };
++    const time = `${String(hour).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
++    return { time, meridiem: '', hour };
+   }
+ }
+ 
