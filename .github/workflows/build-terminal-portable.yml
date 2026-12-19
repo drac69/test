@@ -37,7 +37,7 @@ on:
 
 env:
   # Pinned upstream commit (1.25 release-branch). Bump deliberately, then check the patches still apply (see MAINTENANCE.md).
-  TERMINAL_REF: f88b209f1e57e1d8ca35977260c3cddacccaeb31
+  TERMINAL_REF: 7468f07ea7f310be20757d4f6b16975c69800d3e
 
 # needed to create a release via the GitHub API
 permissions:
