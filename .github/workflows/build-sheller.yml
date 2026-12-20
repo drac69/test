@@ -1,5 +1,4 @@
 name: Build Sheller
-
 on:
   push:
     tags: ["v*"]
@@ -24,6 +23,11 @@ jobs:
         with:
           repository: rsdonskoy/sheller
           path: src
+
+      - name: Install NASM
+        run: |
+          choco install nasm -y --no-progress
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
 
       - name: Cache vcpkg binaries
         uses: actions/cache@v4
