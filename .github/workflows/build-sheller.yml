@@ -19,13 +19,17 @@ jobs:
         shell: bash
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout sheller
+        uses: actions/checkout@v4
+        with:
+          repository: rsdonskoy/sheller
+          path: src
 
       - name: Cache vcpkg binaries
         uses: actions/cache@v4
         with:
           path: vcpkg-cache
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('src/vcpkg.json') }}
           restore-keys: vcpkg-${{ runner.os }}-
 
       - name: Set up vcpkg
@@ -40,18 +44,22 @@ jobs:
           arch: x64
 
       - name: Configure
+        working-directory: src
         run: cmake --preset windows-release
 
       - name: Build
+        working-directory: src
         run: cmake --build --preset windows-release
 
       - name: Test
+        working-directory: src
         continue-on-error: true
         run: ctest --preset windows-release
 
       - name: Package
+        working-directory: src
         run: |
-          exe=$(find . -name sheller.exe -not -path "./vcpkg/*" | head -1)
+          exe=$(find . -name sheller.exe | head -1)
           dir=$(dirname "$exe")
           mkdir -p dist/sheller
           cp "$exe" dist/sheller/
@@ -64,11 +72,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sheller-win-x64
-          path: dist/sheller-win-x64.zip
+          path: src/dist/sheller-win-x64.zip
 
       - name: Create release
-        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/sheller-win-x64.zip
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          files: src/dist/sheller-win-x64.zip
           generate_release_notes: true
