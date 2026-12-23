@@ -1,0 +1,139 @@
+diff --git a/ui/desktop/src/components/settings/SettingsView.tsx b/ui/desktop/src/components/settings/SettingsView.tsx
+index b088d5d..bce8430 100644
+--- a/ui/desktop/src/components/settings/SettingsView.tsx
++++ b/ui/desktop/src/components/settings/SettingsView.tsx
+@@ -6,6 +6,7 @@ import ExternalBackendSection from './app/ExternalBackendSection';
+ import AgentLoopSettings from './AgentLoopSettings';
+ import AppSettingsSection from './app/AppSettingsSection';
+ import ConfigSettings from './config/ConfigSettings';
++import AdvancedSettings from './advanced/AdvancedSettings';
+ import PromptsSettingsSection from './PromptsSettingsSection';
+ import type { ExtensionConfig } from '../../types/extensions';
+ import {
+@@ -325,6 +326,7 @@ export default function SettingsView({
+               >
+                 <div className="space-y-8">
+                   {CONFIGURATION_ENABLED && <ConfigSettings />}
++                  {CONFIGURATION_ENABLED && <AdvancedSettings />}
+                   <AppSettingsSection scrollToSection={viewOptions.section} />
+                 </div>
+               </TabsContent>
+diff --git a/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx b/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
+new file mode 100644
+index 0000000..f593856
+--- /dev/null
++++ b/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
+@@ -0,0 +1,113 @@
++import { useEffect, useState } from 'react';
++import { useConfig } from '../../ConfigContext';
++import { Switch } from '../../ui/switch';
++import { Input } from '../../ui/input';
++import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card';
++import { toastSuccess, toastError } from '../../../toasts';
++
++// Add an entry here to add a new toggle/field to the Advanced panel below.
++// It is picked up automatically, no other UI code needed.
++// type 'boolean' renders a switch; 'number' and 'string' render a text input.
++type SettingDef = {
++  key: string;
++  label: string;
++  description: string;
++  type: 'boolean' | 'number' | 'string';
++  default: string | number | boolean;
++};
++
++const ADVANCED_SETTINGS: SettingDef[] = [
++  {
++    key: 'GOOSE_DISABLE_READ_IMAGE',
++    label: 'Disable read_image',
++    description: 'Remove the read_image tool entirely. Turn this on if the model has no vision.',
++    type: 'boolean',
++    default: false,
++  },
++  {
++    key: 'GOOSE_SHELL_OUTPUT_LIMIT_LINES',
++    label: 'Shell output line limit',
++    description: 'Shell output above this many lines is saved to a file instead of shown.',
++    type: 'number',
++    default: 300,
++  },
++  {
++    key: 'GOOSE_SHELL_OUTPUT_LIMIT_BYTES',
++    label: 'Shell output byte limit',
++    description: 'Shell output above this many bytes is saved to a file instead of shown.',
++    type: 'number',
++    default: 25000,
++  },
++];
++
++export default function AdvancedSettings() {
++  const { config, upsert } = useConfig();
++  const [values, setValues] = useState<Record<string, string | number | boolean>>({});
++  const [saving, setSaving] = useState<string | null>(null);
++
++  useEffect(() => {
++    const next: Record<string, string | number | boolean> = {};
++    for (const def of ADVANCED_SETTINGS) {
++      const raw = config[def.key];
++      if (def.type === 'boolean') {
++        next[def.key] = raw === undefined ? (def.default as boolean) : raw === true || raw === 'true';
++      } else if (def.type === 'number') {
++        next[def.key] = raw === undefined ? def.default : Number(raw);
++      } else {
++        next[def.key] = raw === undefined ? def.default : String(raw);
++      }
++    }
++    setValues(next);
++  }, [config]);
++
++  const save = async (def: SettingDef, value: string | number | boolean) => {
++    setSaving(def.key);
++    try {
++      await upsert(def.key, value, false);
++      setValues((v) => ({ ...v, [def.key]: value }));
++      toastSuccess({ title: 'Saved', msg: def.label });
++    } catch (e) {
++      toastError({ title: 'Save failed', msg: def.label });
++    } finally {
++      setSaving(null);
++    }
++  };
++
++  return (
++    <Card>
++      <CardHeader>
++        <CardTitle>Advanced</CardTitle>
++        <CardDescription>Low-level tuning for this build. Changes apply on next launch.</CardDescription>
++      </CardHeader>
++      <CardContent className="space-y-4">
++        {ADVANCED_SETTINGS.map((def) => (
++          <div key={def.key} className="flex items-center justify-between gap-4">
++            <div>
++              <div className="text-sm font-medium">{def.label}</div>
++              <div className="text-xs text-text-secondary">{def.description}</div>
++            </div>
++            {def.type === 'boolean' ? (
++              <Switch
++                checked={values[def.key] === true}
++                disabled={saving === def.key}
++                onCheckedChange={(checked) => save(def, checked)}
++              />
++            ) : (
++              <Input
++                className="w-28"
++                type={def.type === 'number' ? 'number' : 'text'}
++                value={values[def.key] as string | number}
++                disabled={saving === def.key}
++                onChange={(e) => setValues((v) => ({ ...v, [def.key]: e.target.value }))}
++                onBlur={(e) => {
++                  const raw = e.target.value;
++                  save(def, def.type === 'number' ? Number(raw) : raw);
++                }}
++              />
++            )}
++          </div>
++        ))}
++      </CardContent>
++    </Card>
++  );
++}
