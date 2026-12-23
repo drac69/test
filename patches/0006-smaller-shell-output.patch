@@ -1,0 +1,18 @@
+diff --git a/crates/goose/src/agents/platform_extensions/developer/shell.rs b/crates/goose/src/agents/platform_extensions/developer/shell.rs
+index 0ae148b..7a0afbe 100644
+--- a/crates/goose/src/agents/platform_extensions/developer/shell.rs
++++ b/crates/goose/src/agents/platform_extensions/developer/shell.rs
+@@ -161,8 +161,11 @@ fn unix_shell() -> String {
+     }
+ }
+ 
+-const OUTPUT_LIMIT_LINES: usize = 2000;
+-const OUTPUT_LIMIT_BYTES: usize = 50_000;
++// Small-context setup: anything bigger is saved to a file and only a short
++// preview is returned. The line limit is also the chunk size the model is told
++// to read the saved file in, so keep it small enough to fit the byte limit.
++const OUTPUT_LIMIT_LINES: usize = 300;
++const OUTPUT_LIMIT_BYTES: usize = 25_000;
+ const OUTPUT_PREVIEW_LINES: usize = 50;
+ const OUTPUT_PREVIEW_BYTES: usize = 10_000;
+ 
