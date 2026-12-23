@@ -58,9 +58,15 @@ jobs:
             ref=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
             [ -n "$ref" ] || { echo "::error::no stable release found"; exit 1; }
           else
-            ref=""
+            # Resolve "latest" to an explicit sha ourselves rather than passing an
+            # empty ref to actions/checkout: an empty ref can fall back to this
+            # workflow's own branch name instead of upstream's default branch,
+            # which is how a stale commit snuck into a past build.
+            default_branch=$(gh api "repos/$UPSTREAM" --jq .default_branch)
+            ref=$(gh api "repos/$UPSTREAM/commits/$default_branch" --jq .sha)
+            [ -n "$ref" ] || { echo "::error::could not resolve default branch HEAD"; exit 1; }
           fi
-          echo "channel=$CHANNEL ref=${ref:-<default branch HEAD>}"
+          echo "channel=$CHANNEL ref=$ref"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
 
       - name: Checkout upstream goose
@@ -113,7 +119,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src
-          key: goose-msvc
+          # Keyed on the resolved upstream commit so a cache from an older commit
+          # can never be mistaken for a current build; restore-keys still gives a
+          # partial warm start (crates.io deps) on a cache miss.
+          key: goose-msvc-${{ steps.ref.outputs.ref }}
+          restore-keys: |
+            goose-msvc-
 
       - name: Build goose server (cargo)
         working-directory: src
