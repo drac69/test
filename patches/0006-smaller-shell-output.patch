@@ -1,18 +1,78 @@
 diff --git a/crates/goose/src/agents/platform_extensions/developer/shell.rs b/crates/goose/src/agents/platform_extensions/developer/shell.rs
-index 0ae148b..7a0afbe 100644
+index 0ae148b..dc03b34 100644
 --- a/crates/goose/src/agents/platform_extensions/developer/shell.rs
 +++ b/crates/goose/src/agents/platform_extensions/developer/shell.rs
-@@ -161,8 +161,11 @@ fn unix_shell() -> String {
+@@ -161,8 +161,12 @@ fn unix_shell() -> String {
      }
  }
  
 -const OUTPUT_LIMIT_LINES: usize = 2000;
 -const OUTPUT_LIMIT_BYTES: usize = 50_000;
-+// Small-context setup: anything bigger is saved to a file and only a short
-+// preview is returned. The line limit is also the chunk size the model is told
-+// to read the saved file in, so keep it small enough to fit the byte limit.
++// Defaults for a small-context setup. Override with the GOOSE_SHELL_OUTPUT_LIMIT_LINES
++// and GOOSE_SHELL_OUTPUT_LIMIT_BYTES settings (environment variable or config.yaml).
++// Output above either limit is saved to a file and only a short preview is returned.
++// The line limit is also the chunk size the model is told to read the file in.
 +const OUTPUT_LIMIT_LINES: usize = 300;
 +const OUTPUT_LIMIT_BYTES: usize = 25_000;
  const OUTPUT_PREVIEW_LINES: usize = 50;
  const OUTPUT_PREVIEW_BYTES: usize = 10_000;
+ 
+@@ -488,6 +492,22 @@ fn max_segment_bytes(capture_limit: usize) -> usize {
+         .clamp(1, MAX_SEGMENT_BYTES)
+ }
+ 
++fn output_limit_lines() -> usize {
++    crate::config::Config::global()
++        .get_param::<usize>("GOOSE_SHELL_OUTPUT_LIMIT_LINES")
++        .ok()
++        .filter(|v| *v > 0)
++        .unwrap_or(OUTPUT_LIMIT_LINES)
++}
++
++fn output_limit_bytes() -> usize {
++    crate::config::Config::global()
++        .get_param::<usize>("GOOSE_SHELL_OUTPUT_LIMIT_BYTES")
++        .ok()
++        .filter(|v| *v > 0)
++        .unwrap_or(OUTPUT_LIMIT_BYTES)
++}
++
+ fn resolve_shell_timeout(timeout_secs: Option<u64>) -> u64 {
+     timeout_secs.unwrap_or_else(|| {
+         crate::config::Config::global()
+@@ -972,7 +992,7 @@ fn truncation_notice(info: &TruncationInfo) -> String {
+         "[{reason} {saved} \
+          Read it with {commands} up to {limit} lines at a time.]",
+         reason = info.reason,
+-        limit = OUTPUT_LIMIT_LINES,
++        limit = output_limit_lines(),
+     )
+ }
+ 
+@@ -1006,8 +1026,10 @@ fn preview_output(full_output: &str) -> (String, Option<String>) {
+     let total_lines = lines.len();
+     let total_bytes = full_output.len();
+ 
+-    let exceeded_lines = total_lines > OUTPUT_LIMIT_LINES;
+-    let exceeded_bytes = total_bytes > OUTPUT_LIMIT_BYTES;
++    let limit_lines = output_limit_lines();
++    let limit_bytes = output_limit_bytes();
++    let exceeded_lines = total_lines > limit_lines;
++    let exceeded_bytes = total_bytes > limit_bytes;
+ 
+     if !exceeded_lines && !exceeded_bytes {
+         return (full_output.to_string(), None);
+@@ -1017,11 +1039,10 @@ fn preview_output(full_output: &str) -> (String, Option<String>) {
+     let preview = truncate_preview_bytes(lines[preview_start..].join("\n"));
+ 
+     let reason = if exceeded_lines {
+-        format!("Output exceeded {OUTPUT_LIMIT_LINES} line limit ({total_lines} lines total).")
++        format!("Output exceeded {limit_lines} line limit ({total_lines} lines total).")
+     } else {
+         format!(
+-            "Output exceeded {} byte limit ({total_bytes} bytes total).",
+-            OUTPUT_LIMIT_BYTES
++            "Output exceeded {limit_bytes} byte limit ({total_bytes} bytes total).",
+         )
+     };
  
