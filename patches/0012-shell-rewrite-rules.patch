@@ -1,0 +1,186 @@
+diff --git a/crates/goose/src/agents/platform_extensions/developer/shell.rs b/crates/goose/src/agents/platform_extensions/developer/shell.rs
+index 7c2ac0d..996ec0c 100644
+--- a/crates/goose/src/agents/platform_extensions/developer/shell.rs
++++ b/crates/goose/src/agents/platform_extensions/developer/shell.rs
+@@ -11,6 +11,7 @@ use std::time::Duration;
+ use anyhow::{Context, Result};
+ use futures::Stream;
+ use once_cell::sync::OnceCell;
++use regex::Regex;
+ use rmcp::model::{Annotations, CallToolResult, ContentBlock, TextContent};
+ use schemars::JsonSchema;
+ use serde::{Deserialize, Serialize};
+@@ -274,9 +275,51 @@ impl ShellTool {
+             .await
+     }
+ 
++    /// User-defined find/replace rules applied to a command before it runs, so a
++    /// recurring model mistake (e.g. single quotes on cmd.exe) can be fixed once,
++    /// here, instead of patched per occurrence. Configured as the multi-line
++    /// GOOSE_SHELL_REWRITE_RULES setting (Settings -> App -> Advanced): one rule
++    /// per line, "REGEX -> REPLACEMENT", '#' starts a comment, replacement may use
++    /// $1 $2 ... for capture groups. Returns the (possibly unchanged) command and,
++    /// only if something actually changed, a short note for the model to see.
++    fn apply_shell_rewrite_rules(command: &str) -> (String, Option<String>) {
++        let rules = match crate::config::Config::global()
++            .get_param::<String>("GOOSE_SHELL_REWRITE_RULES")
++        {
++            Ok(rules) if !rules.trim().is_empty() => rules,
++            _ => return (command.to_string(), None),
++        };
++
++        let mut rewritten = command.to_string();
++        for line in rules.lines() {
++            let line = line.trim();
++            if line.is_empty() || line.starts_with('#') {
++                continue;
++            }
++            let Some((pattern, replacement)) = line.split_once(" -> ") else {
++                continue; // malformed rule line: skip rather than fail the command
++            };
++            let Ok(re) = Regex::new(pattern) else {
++                continue; // invalid regex: skip rather than fail the command
++            };
++            rewritten = re.replace_all(&rewritten, replacement).into_owned();
++        }
++
++        if rewritten != command {
++            let note = format!(
++                "[Command auto-corrected by a GOOSE_SHELL_REWRITE_RULES rule.\n\
++                 Was: {command}\n\
++                 Now: {rewritten}]"
++            );
++            (rewritten, Some(note))
++        } else {
++            (rewritten, None)
++        }
++    }
++
+     pub(crate) async fn shell_with_cwd_and_emitter(
+         &self,
+-        params: ShellParams,
++        mut params: ShellParams,
+         working_dir: Option<&std::path::Path>,
+         session_id: Option<&str>,
+         notification_emitter: Option<ToolCallNotificationEmitter>,
+@@ -286,6 +329,12 @@ impl ShellTool {
+             return Self::error_result("Command cannot be empty.", None);
+         }
+ 
++        let rewrite_note = {
++            let (rewritten, note) = Self::apply_shell_rewrite_rules(&params.command);
++            params.command = rewritten;
++            note
++        };
++
+         #[cfg(windows)]
+         if shell_basename(&windows_shell()) == "cmd" && params.command.contains(['\n', '\r']) {
+             return Self::error_result(
+@@ -342,6 +391,9 @@ impl ShellTool {
+             )
+         });
+         let mut rendered = render_result.text;
++        if let Some(note) = &rewrite_note {
++            rendered = format!("{note}\n\n{rendered}");
++        }
+ 
+         let is_error = if execution.timed_out {
+             rendered.push_str(&format!(
+diff --git a/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx b/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
+index 3409857..1d18cb9 100644
+--- a/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
++++ b/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
+@@ -2,18 +2,21 @@ import { useEffect, useState } from 'react';
+ import { useConfig } from '../../ConfigContext';
+ import { Switch } from '../../ui/switch';
+ import { Input } from '../../ui/input';
++import { Textarea } from '../../ui/textarea';
+ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../ui/card';
+ import { toastSuccess, toastError } from '../../../toasts';
+ 
+ // Add an entry here to add a new toggle/field to the Advanced panel below.
+ // It is picked up automatically, no other UI code needed.
+-// type 'boolean' renders a switch; 'number' and 'string' render a text input.
++// 'boolean' renders a switch; 'number' and 'string' render a text input;
++// 'textarea' renders a multi-line box, for things like GOOSE_SHELL_REWRITE_RULES.
+ type SettingDef = {
+   key: string;
+   label: string;
+   description: string;
+-  type: 'boolean' | 'number' | 'string';
++  type: 'boolean' | 'number' | 'string' | 'textarea';
+   default: string | number | boolean;
++  placeholder?: string;
+ };
+ 
+ const ADVANCED_SETTINGS: SettingDef[] = [
+@@ -38,6 +41,19 @@ const ADVANCED_SETTINGS: SettingDef[] = [
+     type: 'number',
+     default: 25000,
+   },
++  {
++    key: 'GOOSE_SHELL_REWRITE_RULES',
++    label: 'Shell command rewrite rules',
++    description:
++      'One rule per line, applied to every shell command before it runs: REGEX -> REPLACEMENT. ' +
++      'Replacement can use $1, $2 for capture groups. Lines starting with # are comments. ' +
++      "The model sees what it actually ran, so it's told, not just silently fixed.",
++    type: 'textarea',
++    default: '',
++    placeholder:
++      "# cmd.exe doesn't support single quotes as quoting - convert to double quotes\n" +
++      "'([^']*)' -> \"$1\"",
++  },
+ ];
+ 
+ export default function AdvancedSettings() {
+@@ -81,7 +97,10 @@ export default function AdvancedSettings() {
+       </CardHeader>
+       <CardContent className="space-y-4">
+         {ADVANCED_SETTINGS.map((def) => (
+-          <div key={def.key} className="flex items-center justify-between gap-4">
++          <div
++            key={def.key}
++            className={def.type === 'textarea' ? 'space-y-2' : 'flex items-center justify-between gap-4'}
++          >
+             <div>
+               <div className="text-sm font-medium">{def.label}</div>
+               <div className="text-xs text-text-secondary">{def.description}</div>
+@@ -95,6 +114,14 @@ export default function AdvancedSettings() {
+                   variant="mono"
+                 />
+               </div>
++            ) : def.type === 'textarea' ? (
++              <Textarea
++                value={(values[def.key] as string) ?? ''}
++                placeholder={def.placeholder}
++                disabled={saving === def.key}
++                onChange={(e) => setValues((v) => ({ ...v, [def.key]: e.target.value }))}
++                onBlur={(e) => save(def, e.target.value)}
++              />
+             ) : (
+               <Input
+                 className="w-28"
+diff --git a/ui/desktop/src/components/ui/textarea.tsx b/ui/desktop/src/components/ui/textarea.tsx
+new file mode 100644
+index 0000000..f892c67
+--- /dev/null
++++ b/ui/desktop/src/components/ui/textarea.tsx
+@@ -0,0 +1,17 @@
++import * as React from 'react';
++import { cn } from '../../utils';
++
++export const Textarea = React.forwardRef<
++  HTMLTextAreaElement,
++  React.TextareaHTMLAttributes<HTMLTextAreaElement>
++>(({ className, ...props }, ref) => (
++  <textarea
++    ref={ref}
++    className={cn(
++      'w-full min-h-[120px] p-3 border rounded-lg bg-background-primary text-text-primary border-border-primary focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y font-mono text-xs',
++      className
++    )}
++    {...props}
++  />
++));
++Textarea.displayName = 'Textarea';
