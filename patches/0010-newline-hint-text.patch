@@ -1,0 +1,16 @@
+diff --git a/crates/goose/src/agents/platform_extensions/developer/shell.rs b/crates/goose/src/agents/platform_extensions/developer/shell.rs
+index 156606d..7c2ac0d 100644
+--- a/crates/goose/src/agents/platform_extensions/developer/shell.rs
++++ b/crates/goose/src/agents/platform_extensions/developer/shell.rs
+@@ -290,8 +290,9 @@ impl ShellTool {
+         if shell_basename(&windows_shell()) == "cmd" && params.command.contains(['\n', '\r']) {
+             return Self::error_result(
+                 "cmd.exe silently truncates commands at newlines — only the first line executes, \
+-                 with exit code 0. Use `&` to chain commands on one line \
+-                 (e.g. `echo a & echo b`), or set GOOSE_SHELL=powershell.",
++                 with exit code 0. Chain short commands on one line with `&` \
++                 (e.g. `echo a & echo b`). For anything longer, write it to a .py or .bat \
++                 file and run that file by its full path.",
+                 None,
+             );
+         }

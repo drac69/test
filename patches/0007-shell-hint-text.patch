@@ -1,11 +1,11 @@
 diff --git a/crates/goose/src/agents/platform_extensions/developer/shell.rs b/crates/goose/src/agents/platform_extensions/developer/shell.rs
-index 83d3f27..156606d 100644
+index dc03b34..f3cd82d 100644
 --- a/crates/goose/src/agents/platform_extensions/developer/shell.rs
 +++ b/crates/goose/src/agents/platform_extensions/developer/shell.rs
-@@ -985,9 +985,11 @@ fn truncation_notice(info: &TruncationInfo) -> String {
-             );
-         }
-     };
+@@ -974,9 +974,11 @@ async fn collect_tagged_lines(
+ /// Build a human-readable truncation notice with platform-appropriate commands.
+ fn truncation_notice(info: &TruncationInfo) -> String {
+     let path = info.path.display();
 +    // This build's shell is Unix-style cmd.exe + coreutils (see the windows-shell
 +    // skill), not PowerShell, so point the model at the tools it actually has.
      let commands = if cfg!(windows) {

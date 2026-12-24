@@ -20,10 +20,10 @@ index b088d5d..bce8430 100644
                </TabsContent>
 diff --git a/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx b/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
 new file mode 100644
-index 0000000..f593856
+index 0000000..3409857
 --- /dev/null
 +++ b/ui/desktop/src/components/settings/advanced/AdvancedSettings.tsx
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,116 @@
 +import { useEffect, useState } from 'react';
 +import { useConfig } from '../../ConfigContext';
 +import { Switch } from '../../ui/switch';
@@ -113,11 +113,14 @@ index 0000000..f593856
 +              <div className="text-xs text-text-secondary">{def.description}</div>
 +            </div>
 +            {def.type === 'boolean' ? (
-+              <Switch
-+                checked={values[def.key] === true}
-+                disabled={saving === def.key}
-+                onCheckedChange={(checked) => save(def, checked)}
-+              />
++              <div className="flex items-center">
++                <Switch
++                  checked={values[def.key] === true}
++                  disabled={saving === def.key}
++                  onCheckedChange={(checked) => save(def, checked)}
++                  variant="mono"
++                />
++              </div>
 +            ) : (
 +              <Input
 +                className="w-28"
