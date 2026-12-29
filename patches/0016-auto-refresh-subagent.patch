@@ -1,0 +1,39 @@
+diff --git a/ui/desktop/src/components/BaseChat.tsx b/ui/desktop/src/components/BaseChat.tsx
+index 8df745f..ffd7734 100644
+--- a/ui/desktop/src/components/BaseChat.tsx
++++ b/ui/desktop/src/components/BaseChat.tsx
+@@ -172,6 +172,25 @@ export default function BaseChat({
+ 
+   const sessionLoaded = session !== undefined;
+   const isSubagentSession = session?.session_type === 'sub_agent';
++
++  // Subagent progress isn't streamed into this view (see SubagentSessionNotice),
++  // so poll the same full-reload refreshSession a manual click would trigger.
++  // Only while this specific view is open, and never overlapping an in-flight
++  // load - refreshSession is a full conversation reload, not a cheap delta
++  // fetch, so this is a background-load tradeoff against staying current
++  // automatically, not a free improvement.
++  const SUBAGENT_POLL_INTERVAL_MS = 8000;
++  useEffect(() => {
++    if (!isSubagentSession) {
++      return;
++    }
++    const interval = setInterval(() => {
++      if (chatState !== ChatState.LoadingConversation) {
++        void refreshSession();
++      }
++    }, SUBAGENT_POLL_INTERVAL_MS);
++    return () => clearInterval(interval);
++  }, [isSubagentSession, chatState, refreshSession]);
+   const liveVoiceChatBusy = chatState !== ChatState.Idle;
+ 
+   useEffect(() => {
+@@ -563,6 +582,8 @@ export default function BaseChat({
+           <SubagentSessionNotice
+             refreshing={chatState === ChatState.LoadingConversation}
+             onRefresh={() => void refreshSession()}
++            isRunning={chatState !== ChatState.Idle && chatState !== ChatState.LoadingConversation}
++            onStop={stopStreaming}
+           />
+         ) : (
+           <ChatInputCard
