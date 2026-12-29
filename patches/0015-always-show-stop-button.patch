@@ -1,0 +1,76 @@
+diff --git a/ui/desktop/src/components/BaseChat.tsx b/ui/desktop/src/components/BaseChat.tsx
+index 8df745f..8ec4cf2 100644
+--- a/ui/desktop/src/components/BaseChat.tsx
++++ b/ui/desktop/src/components/BaseChat.tsx
+@@ -563,6 +563,7 @@ export default function BaseChat({
+           <SubagentSessionNotice
+             refreshing={chatState === ChatState.LoadingConversation}
+             onRefresh={() => void refreshSession()}
++            onStop={stopStreaming}
+           />
+         ) : (
+           <ChatInputCard
+diff --git a/ui/desktop/src/components/SubagentSessionNotice.tsx b/ui/desktop/src/components/SubagentSessionNotice.tsx
+index 8191c99..a02125a 100644
+--- a/ui/desktop/src/components/SubagentSessionNotice.tsx
++++ b/ui/desktop/src/components/SubagentSessionNotice.tsx
+@@ -1,4 +1,4 @@
+-import { Info, RefreshCw } from 'lucide-react';
++import { Info, RefreshCw, Square } from 'lucide-react';
+ import { defineMessages, useIntl } from '../i18n';
+ import { Button } from './ui/button';
+ import { cn } from '../utils';
+@@ -12,14 +12,29 @@ const i18n = defineMessages({
+     id: 'subagentSessionNotice.loadLatestProgress',
+     defaultMessage: 'Load latest progress',
+   },
++  stop: {
++    id: 'subagentSessionNotice.stop',
++    defaultMessage: 'Stop',
++  },
+ });
+ 
+ interface SubagentSessionNoticeProps {
+   refreshing: boolean;
+   onRefresh: () => void;
++  // Omit onStop entirely to hide the Stop button. There is no reliable
++  // local signal for whether this specific subagent session is still
++  // running (progress isn't streamed into this view - see the notice text
++  // below), so this always shows the button when a handler is given, same
++  // as Refresh always being clickable. Calling stop on an already-finished
++  // session is expected to be a harmless no-op.
++  onStop?: () => void;
+ }
+ 
+-export function SubagentSessionNotice({ refreshing, onRefresh }: SubagentSessionNoticeProps) {
++export function SubagentSessionNotice({
++  refreshing,
++  onRefresh,
++  onStop,
++}: SubagentSessionNoticeProps) {
+   const intl = useIntl();
+ 
+   return (
+@@ -31,10 +46,18 @@ export function SubagentSessionNotice({ refreshing, onRefresh }: SubagentSession
+         <Info className="size-4 shrink-0 text-text-secondary" />
+         {intl.formatMessage(i18n.notice)}
+       </span>
+-      <Button variant="default" size="sm" onClick={onRefresh} disabled={refreshing}>
+-        <RefreshCw className={cn(refreshing && 'animate-spin')} />
+-        {intl.formatMessage(i18n.loadLatestProgress)}
+-      </Button>
++      <span className="flex items-center gap-2">
++        {onStop && (
++          <Button variant="secondary" size="sm" onClick={onStop}>
++            <Square className="size-3 fill-current" />
++            {intl.formatMessage(i18n.stop)}
++          </Button>
++        )}
++        <Button variant="default" size="sm" onClick={onRefresh} disabled={refreshing}>
++          <RefreshCw className={cn(refreshing && 'animate-spin')} />
++          {intl.formatMessage(i18n.loadLatestProgress)}
++        </Button>
++      </span>
+     </div>
+   );
+ }
