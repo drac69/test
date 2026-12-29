@@ -1,5 +1,5 @@
 diff --git a/ui/desktop/src/components/BaseChat.tsx b/ui/desktop/src/components/BaseChat.tsx
-index 8df745f..ffd7734 100644
+index 3d26c13..c2ac9db 100644
 --- a/ui/desktop/src/components/BaseChat.tsx
 +++ b/ui/desktop/src/components/BaseChat.tsx
 @@ -172,6 +172,25 @@ export default function BaseChat({
@@ -28,12 +28,3 @@ index 8df745f..ffd7734 100644
    const liveVoiceChatBusy = chatState !== ChatState.Idle;
  
    useEffect(() => {
-@@ -563,6 +582,8 @@ export default function BaseChat({
-           <SubagentSessionNotice
-             refreshing={chatState === ChatState.LoadingConversation}
-             onRefresh={() => void refreshSession()}
-+            isRunning={chatState !== ChatState.Idle && chatState !== ChatState.LoadingConversation}
-+            onStop={stopStreaming}
-           />
-         ) : (
-           <ChatInputCard
